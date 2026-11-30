@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Banco de Questões</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🩺</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = localStorage.getItem('bq_tema');
+      if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Banco de Questões</div>
+    <nav id="nav" class="tabs" aria-label="Seções">
+      <button data-view="filtros" class="on">Filtros</button>
+      <button data-view="sessao" hidden>Sessão</button>
+      <button data-view="stats">Estatísticas</button>
+    </nav>
+    <div class="actions">
+      <span id="syncStatus" class="sync" hidden></span>
+      <button id="btnAuth" class="btn ghost" hidden>Entrar</button>
+      <button id="btnTema" class="btn ghost icon" title="Alternar tema claro/escuro" aria-label="Alternar tema">◐</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="erroCarga" class="aviso" hidden></div>
+
+    <!-- FILTROS -->
+    <section id="view-filtros">
+      <h1>O que você quer estudar hoje?</h1>
+      <div class="grid-filtros">
+        <div class="card">
+          <label class="campo">
+            <span>Matéria</span>
+            <select id="selMateria"></select>
+          </label>
+          <div class="assuntos-head">
+            <span class="rotulo">Assuntos</span>
+            <label class="chk"><input type="checkbox" id="chkTodos"> Selecionar todos</label>
+          </div>
+          <div id="listaAssuntos" class="assuntos"></div>
+        </div>
+
+        <div class="card lateral">
+          <fieldset>
+            <legend>Status</legend>
+            <label class="radio"><input type="radio" name="status" value="todas" checked> Todas</label>
+            <label class="radio"><input type="radio" name="status" value="nao"> Não respondidas</label>
+            <label class="radio"><input type="radio" name="status" value="erradas"> Erradas</label>
+          </fieldset>
+          <fieldset>
+            <legend>Ordem</legend>
+            <label class="radio"><input type="radio" name="ordem" value="seq" checked> Sequencial</label>
+            <label class="radio"><input type="radio" name="ordem" value="rand"> Aleatória</label>
+          </fieldset>
+          <p id="resumoSel" class="muted"></p>
+          <button id="btnIniciar" class="btn primary grande">Iniciar sessão</button>
+          <button id="btnContinuar" class="btn grande" hidden>Continuar sessão anterior</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SESSÃO -->
+    <section id="view-sessao" hidden>
+      <div id="sessaoConteudo"></div>
+    </section>
+
+    <!-- ESTATÍSTICAS -->
+    <section id="view-stats" hidden>
+      <h1>Estatísticas</h1>
+      <div class="stats-controles">
+        <div class="seg" id="segPeriodo" role="tablist">
+          <button data-p="dia" class="on">Dia</button>
+          <button data-p="semana">Semana</button>
+          <button data-p="mes">Mensal</button>
+          <button data-p="ano">Anual</button>
+        </div>
+        <div class="periodo-nav">
+          <button id="perPrev" class="btn ghost icon" aria-label="Período anterior">‹</button>
+          <span id="perLabel"></span>
+          <button id="perNext" class="btn ghost icon" aria-label="Próximo período">›</button>
+        </div>
+      </div>
+      <div id="statsConteudo"></div>
+    </section>
+  </main>
+
+  <dialog id="dlgAuth">
+    <form id="formAuth" autocomplete="on">
+      <h2>Sincronizar progresso</h2>
+      <p class="muted">Entre para guardar suas respostas na nuvem e usar em qualquer aparelho.</p>
+      <label class="campo"><span>E-mail</span><input type="email" id="authEmail" required autocomplete="email"></label>
+      <label class="campo"><span>Senha</span><input type="password" id="authSenha" minlength="6" autocomplete="current-password"></label>
+      <p id="authMsg" class="msg" role="status"></p>
+      <div class="linha-btns">
+        <button type="submit" class="btn primary" id="btnLogin">Entrar</button>
+        <button type="button" class="btn" id="btnCriar">Criar conta</button>
+      </div>
+      <div class="linha-btns">
+        <button type="button" class="btn ghost" id="btnMagico">Receber link de acesso por e-mail</button>
+        <button type="button" class="btn ghost" id="btnFecharAuth">Fechar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
