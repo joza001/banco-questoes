@@ -345,7 +345,7 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (S.view !== 'sessao' || $('#dlgAuth').open) return;
+      if (S.view !== 'sessao' || !$('#telaBloqueio').hidden) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
       if (e.key === 'ArrowRight') { e.preventDefault(); ir(1); }
@@ -447,7 +447,7 @@
   const SB = (CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase)
     ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
     : null;
-  let sincronizando = false, sincDeNovo = false, timerSync = null;
+  let sincronizando = false, sincDeNovo = false, timerSync = null, appCarregado = false;
 
   function statusSync(tipo, txt) {
     const el = $('#syncStatus');
@@ -458,7 +458,7 @@
   }
   function pendentes() { return S.respostas.filter((r) => !r.synced); }
   function atualizarStatusIdle() {
-    if (!S.user) { statusSync('', pendentes().length ? 'Somente neste aparelho' : 'Sem login'); return; }
+    if (!S.user) { statusSync('', 'Bloqueado'); return; }
     const p = pendentes().length;
     statusSync(p ? '' : 'ok', p ? `${p} pendente${p > 1 ? 's' : ''}` : 'Sincronizado');
   }
@@ -522,81 +522,106 @@
     timerSync = setTimeout(sincronizar, 800);
   }
 
-  function atualizarAuthUI() {
-    const b = $('#btnAuth');
-    if (!SB) { b.hidden = true; $('#syncStatus').hidden = true; return; }
-    b.hidden = false;
-    b.textContent = S.user ? 'Sair' : 'Entrar';
-    b.title = S.user ? S.user.email : '';
-    atualizarStatusIdle();
+  function mostrarBloqueio(mensagem) {
+    $('#appMain').hidden = true;
+    $('#nav').hidden = true;
+    $('#btnAuth').hidden = true;
+    $('#syncStatus').hidden = true;
+    $('#telaBloqueio').hidden = false;
+    $('#formAuth').hidden = false;
+    $('#bloqueioDesc').textContent = mensagem || 'Entre com um usuário autorizado para acessar as questões.';
   }
-  function definirUsuario(u) {
-    const mudou = (u && u.id) !== (S.user && S.user.id);
+
+  async function liberarApp() {
+    $('#telaBloqueio').hidden = true;
+    $('#appMain').hidden = false;
+    $('#nav').hidden = false;
+    $('#btnAuth').hidden = false;
+    $('#btnAuth').textContent = 'Sair';
+    $('#btnAuth').title = S.user.email;
+    atualizarStatusIdle();
+
+    if (!appCarregado) {
+      appCarregado = true;
+      await carregar();
+      selecionarTodosVisiveis();
+    }
+    mostrar('filtros');
+    sincronizar();
+  }
+
+  async function validarEAplicarUsuario(u) {
+    if (!SB) {
+      mostrarBloqueio('Configure o Supabase em config.js para habilitar o acesso.');
+      return;
+    }
+    if (!u) {
+      S.user = null;
+      mostrarBloqueio('Entre com um e-mail autorizado para acessar o banco de questões.');
+      return;
+    }
+
+    $('#bloqueioDesc').textContent = 'Verificando autorização...';
+    const { data, error } = await SB
+      .from('usuarios_autorizados')
+      .select('email')
+      .ilike('email', u.email)
+      .maybeSingle();
+
+    if (error || !data) {
+      await SB.auth.signOut();
+      S.user = null;
+      msgAuth('Este e-mail não está autorizado a acessar o sistema.', 'err');
+      mostrarBloqueio('Acesso negado: usuário não autorizado.');
+      return;
+    }
+
+    const mudou = u.id !== (S.user && S.user.id);
     S.user = u;
-    atualizarAuthUI();
-    if (mudou && u) { $('#dlgAuth').open && $('#dlgAuth').close(); sincronizar(); }
+    if (mudou) await liberarApp();
   }
 
   async function sair() {
     clearTimeout(timerSync);
-    try { await enviar(); } catch { /* offline: tratado abaixo */ }
-    if (pendentes().length && !confirm('Há respostas que ainda não foram enviadas à nuvem e serão perdidas se você sair agora. Sair mesmo assim?')) return;
+    try { await enviar(); } catch { /* offline */ }
+    if (pendentes().length && !confirm('Há respostas não sincronizadas que serão perdidas ao sair. Sair mesmo assim?')) return;
     await SB.auth.signOut();
-    S.respostas = [];           // o cache local pertence à conta que saiu; os dados seguem na nuvem
+    S.respostas = [];
     salvarResp();
     S.user = null;
-    atualizarAuthUI();
-    if (S.view === 'stats') renderStats();
-    if (S.view === 'filtros') renderFiltros();
+    appCarregado = false;
+    msgAuth('');
+    mostrarBloqueio('Você saiu da conta. Entre novamente para continuar.');
   }
 
   function msgAuth(txt, tipo) { const m = $('#authMsg'); m.textContent = txt; m.className = 'msg ' + (tipo || ''); }
   const traduzErro = (e) => {
     const t = (e && e.message) || '';
     if (/Invalid login/i.test(t)) return 'E-mail ou senha incorretos.';
-    if (/already registered/i.test(t)) return 'Este e-mail já tem conta. Use "Entrar".';
-    if (/Password should/i.test(t)) return 'A senha precisa ter ao menos 6 caracteres.';
-    if (/Email not confirmed/i.test(t)) return 'Confirme seu e-mail pelo link que enviamos e tente de novo.';
+    if (/Email not confirmed/i.test(t)) return 'Confirme seu e-mail pelo link enviado e tente de novo.';
     if (/rate limit/i.test(t)) return 'Muitas tentativas. Aguarde alguns minutos.';
     return t || 'Algo deu errado. Tente novamente.';
   };
 
   function bindAuth() {
-    if (!SB) return;
-    const dlg = $('#dlgAuth');
-    const redirect = location.origin + location.pathname;
-    $('#btnAuth').addEventListener('click', () => { if (S.user) sair(); else { msgAuth(''); dlg.showModal(); } });
-    $('#btnFecharAuth').addEventListener('click', () => dlg.close());
+    if (!SB) {
+      mostrarBloqueio('Supabase não configurado em config.js.');
+      return;
+    }
+    $('#btnAuth').addEventListener('click', () => { if (S.user) sair(); });
     $('#formAuth').addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = $('#authEmail').value.trim(), password = $('#authSenha').value;
-      if (!password) { msgAuth('Digite a senha ou use o link de acesso por e-mail.', 'err'); return; }
+      if (!email || !password) { msgAuth('Informe e-mail e senha.', 'err'); return; }
       msgAuth('Entrando…');
       const { error } = await SB.auth.signInWithPassword({ email, password });
       if (error) msgAuth(traduzErro(error), 'err');
     });
-    $('#btnCriar').addEventListener('click', async () => {
-      const email = $('#authEmail').value.trim(), password = $('#authSenha').value;
-      if (!email || password.length < 6) { msgAuth('Informe e-mail e uma senha de ao menos 6 caracteres.', 'err'); return; }
-      msgAuth('Criando conta…');
-      const { data, error } = await SB.auth.signUp({ email, password, options: { emailRedirectTo: redirect } });
-      if (error) { msgAuth(traduzErro(error), 'err'); return; }
-      if (!data.session) msgAuth('Conta criada. Confirme o e-mail que enviamos e volte para entrar.', 'ok');
-    });
-    $('#btnMagico').addEventListener('click', async () => {
-      const email = $('#authEmail').value.trim();
-      if (!email) { msgAuth('Informe seu e-mail.', 'err'); return; }
-      msgAuth('Enviando…');
-      const { error } = await SB.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect } });
-      if (error) msgAuth(traduzErro(error), 'err');
-      else msgAuth('Link enviado. Abra o e-mail neste aparelho para entrar.', 'ok');
-    });
 
-    SB.auth.getSession().then(({ data }) => definirUsuario(data.session ? data.session.user : null));
-    // Não chamar o Supabase direto dentro do callback (evita travar o cliente).
-    SB.auth.onAuthStateChange((_ev, sess) => setTimeout(() => definirUsuario(sess ? sess.user : null), 0));
+    SB.auth.getSession().then(({ data }) => validarEAplicarUsuario(data.session ? data.session.user : null));
+    SB.auth.onAuthStateChange((_ev, sess) => setTimeout(() => validarEAplicarUsuario(sess ? sess.user : null), 0));
     window.addEventListener('online', sincronizar);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && S.user) sincronizar(); });
   }
 
   /* ===================== Tema e inicialização ===================== */
@@ -611,10 +636,5 @@
   async function init() {
     bindTema(); bindFiltros(); bindSessao(); bindStats(); bindAuth();
     $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-view]'); if (b) mostrar(b.dataset.view); });
-    atualizarAuthUI();
-    await carregar();
-    selecionarTodosVisiveis();
-    mostrar('filtros');
   }
   init();
-})();
