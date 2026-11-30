@@ -648,3 +648,4 @@
     $('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-view]'); if (b) mostrar(b.dataset.view); });
   }
   init();
+  })();
