@@ -550,7 +550,7 @@
     sincronizar();
   }
 
-  async function validarEAplicarUsuario(u) {
+  async function validarEAplicarUsuario(u, msgErroCustom = '') {
     if (!SB) {
       mostrarBloqueio('Configure o Supabase em config.js para habilitar o acesso.');
       return;
@@ -558,6 +558,7 @@
     if (!u) {
       S.user = null;
       mostrarBloqueio('Entre com um e-mail autorizado para acessar o banco de questões.');
+      if (msgErroCustom) msgAuth(msgErroCustom, 'err');
       return;
     }
 
@@ -565,21 +566,22 @@
     const { data, error } = await SB
       .from('usuarios_autorizados')
       .select('email')
-      .ilike('email', u.email)
+      .eq('email', u.email.toLowerCase())
       .maybeSingle();
 
     if (error || !data) {
-      await SB.auth.signOut();
       S.user = null;
-      msgAuth('Este e-mail não está autorizado a acessar o sistema.', 'err');
+      await SB.auth.signOut();
       mostrarBloqueio('Acesso negado: usuário não autorizado.');
+      msgAuth('Este e-mail não está autorizado a acessar o sistema.', 'err');
       return;
     }
 
     const mudou = u.id !== (S.user && S.user.id);
     S.user = u;
+    msgAuth('');
     if (mudou) await liberarApp();
-  }
+  } 
 
   async function sair() {
     clearTimeout(timerSync);
@@ -608,18 +610,26 @@
       mostrarBloqueio('Supabase não configurado em config.js.');
       return;
     }
+    mostrarBloqueio('Entre com um e-mail autorizado para acessar o banco de questões.');
+
     $('#btnAuth').addEventListener('click', () => { if (S.user) sair(); });
     $('#formAuth').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const email = $('#authEmail').value.trim(), password = $('#authSenha').value;
+      const email = $('#authEmail').value.trim().toLowerCase(), password = $('#authSenha').value;
       if (!email || !password) { msgAuth('Informe e-mail e senha.', 'err'); return; }
       msgAuth('Entrando…');
       const { error } = await SB.auth.signInWithPassword({ email, password });
       if (error) msgAuth(traduzErro(error), 'err');
     });
 
-    SB.auth.getSession().then(({ data }) => validarEAplicarUsuario(data.session ? data.session.user : null));
-    SB.auth.onAuthStateChange((_ev, sess) => setTimeout(() => validarEAplicarUsuario(sess ? sess.user : null), 0));
+    SB.auth.getSession()
+      .then(({ data }) => validarEAplicarUsuario(data && data.session ? data.session.user : null))
+      .catch(() => mostrarBloqueio('Entre com um e-mail autorizado para acessar o banco de questões.'));
+
+    SB.auth.onAuthStateChange((_ev, sess) => {
+      if (_ev === 'SIGNED_OUT') return;
+      setTimeout(() => validarEAplicarUsuario(sess ? sess.user : null), 0);
+    });
     window.addEventListener('online', sincronizar);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && S.user) sincronizar(); });
   }
