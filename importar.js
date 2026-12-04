@@ -25,6 +25,7 @@ const BASE = process.argv[2] || '/home/jozadaque/Área de Trabalho/Questões Est
 const OUT_DIR = path.join(__dirname, 'data');
 const OUT_JSON = path.join(OUT_DIR, 'questoes.json');
 const IMG_DIR = path.join(OUT_DIR, 'img');
+const IGNORAR_MATERIAS = new Set(['infectologia']);
 
 const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -176,11 +177,27 @@ function main() {
     console.error(`Pasta base não encontrada: ${BASE}\nPasse o caminho como argumento: node importar.js "/caminho/da/pasta"`);
     process.exit(1);
   }
-  const questoes = [];
-  const usados = new Set();
+
+  let existentes = [];
+  if (fs.existsSync(OUT_JSON)) {
+    try {
+      const atual = JSON.parse(fs.readFileSync(OUT_JSON, 'utf8'));
+      existentes = Array.isArray(atual) ? atual : (atual.questoes || []);
+    } catch (e) {
+      console.warn('! Não foi possível ler data/questoes.json existente:', e.message);
+    }
+  }
+
+  const questoesNovas = [];
+  const usados = new Set(existentes.map((q) => q.uid));
   const resumo = [];
 
   for (const materia of subdirs(BASE)) {
+    if (IGNORAR_MATERIAS.has(norm(materia))) {
+      console.log(`↷ Pulando matéria já importada: ${materia}`);
+      continue;
+    }
+
     for (const assunto of subdirs(path.join(BASE, materia))) {
       const dirAssunto = path.join(BASE, materia, assunto);
       const dirQ = subdirs(dirAssunto).find((d) => norm(d) === 'questoes');
@@ -207,7 +224,7 @@ function main() {
           let uid = `${q.id}-${sha1([materia, assunto, arquivoRel, q.id].join('|')).slice(0, 8)}`;
           for (let k = 2; usados.has(uid); k++) uid = `${q.id}-${sha1([materia, assunto, arquivoRel, q.id].join('|')).slice(0, 8)}-${k}`;
           usados.add(uid);
-          questoes.push({ uid, ...q });
+          questoesNovas.push({ uid, ...q });
           n++;
         });
       }
@@ -215,15 +232,16 @@ function main() {
     }
   }
 
+  const questoes = [...existentes, ...questoesNovas];
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const saida = { versao: 1, geradoEm: new Date().toISOString(), total: questoes.length, questoes };
   fs.writeFileSync(OUT_JSON, JSON.stringify(saida));
 
-  const disc = questoes.filter((q) => q.tipo === 'discursiva').length;
-  const semGab = questoes.filter((q) => q.tipo === 'objetiva' && !q.correta).length;
-  console.log(resumo.join('\n'));
-  console.log(`\n✔ ${questoes.length} questões gravadas em ${path.relative(process.cwd(), OUT_JSON) || OUT_JSON}`);
-  console.log(`  discursivas: ${disc} | objetivas sem gabarito marcado: ${semGab}`);
+  const disc = questoesNovas.filter((q) => q.tipo === 'discursiva').length;
+  const semGab = questoesNovas.filter((q) => q.tipo === 'objetiva' && !q.correta).length;
+  console.log(resumo.join('\n') || '  (nenhuma matéria nova encontrada)');
+  console.log(`\n✔ +${questoesNovas.length} novas questões adicionadas (total em data/questoes.json: ${questoes.length})`);
+  console.log(`  novas discursivas: ${disc} | novas objetivas sem gabarito marcado: ${semGab}`);
   console.log(`  imagens copiadas: ${imgCopiadas} | imagens não encontradas: ${imgFaltando}`);
 }
 
